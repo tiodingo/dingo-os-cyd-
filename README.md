@@ -6,6 +6,9 @@ do [Dingo Blog](https://www.dingoblog.com), inspirado na ideia do V OS
 (Volos Projects) para ESP32-S3 — mas feito do zero e enxuto para o ESP32
 clássico, **sem PSRAM**.
 
+**Versão atual: 2.0** (18/12/2026). Matéria do projeto:
+https://www.dingoblog.com/2026/12/dingo-os-esp32-cyd.html
+
 ## A placa
 
 - ESP32 clássico (testado no ESP32-D0WD-V3 rev 3.1), 4 MB de flash, sem PSRAM
@@ -20,25 +23,71 @@ clássico, **sem PSRAM**.
 > mostrar cores invertidas ou faixa branca, troque o driver/inversão no
 > `platformio.ini` e no `main.cpp`.
 
-## O que funciona (v1)
+## O que funciona (v2)
 
-- Boot com o caveirinha do Dingo Blog e checagens (tela, toque, SD)
-- Área de trabalho vermelho/preto com ícones: Arquivos, Relógio, Música,
-  Rádio, Planilha, Jogos e Config
-- Barra de tarefas com botão **Iniciar**, bateria (indicador fixo) e relógio
-  (tempo ligado; NTP vem na v2)
-- Toque abre janela (uma por vez) com barra de título e botão fechar
-- Menu Iniciar com a lista de aplicativos
-- **Arquivos** lista o microSD de verdade, se houver cartão
-- **Jogos**: mini-jogo "toque no alvo" com pontos
-- **Música**: espectro animado (demo); **Rádio** e **Planilha**: telas demo
-- **Config**: chip, flash, RAM livre, CPU, SD e toque bruto
+- **Boot terminal**: ao ligar, caveirinha e "carregando...", com uma janela
+  estilo terminal em verde embaixo listando o cartão SD e os aplicativos um
+  a um, nome digitado letra a letra com cursor piscando ao fim de cada linha.
+  Fecha com "Pronto!" e entra no login. A linha do cartão mostra o resultado
+  real da montagem.
+- **Login fake com sessão**: pede o nome no teclado da tela, guarda na NVS e
+  o nome fica como sessão ativa na barra de tarefas. Trocar usuário em Config.
+- **Área de trabalho** vermelho/preto com 9 ícones: Arquivos, Jogos, Calc,
+  Editor, Synth, Player, Wi-Fi, Sistema e Config. Barra de tarefas com botão
+  **Iniciar**, nome da sessão, volume e relógio. Toque abre janela (uma por
+  vez) com barra de título e botão fechar; menu Iniciar lista os aplicativos.
+- **Volume geral no canto**: botão de alto-falante na barra de tarefas,
+  encostado no relógio. Toque abre controle rápido com slider, `-`, `+` e
+  `MUDO`, valendo para bipes, Synth e player. Padrão inicial de **35%** e a
+  escolha fica salva na NVS.
+- **Jogos**: Breakout (raquete arrastando o dedo), Campo Minado 8×8 (toque
+  abre, segurar põe bandeira) e o Alvo clássico da v1.
+- **Calc**: calculadora simples.
+- **Editor**: texto digitado no teclado da tela, salva em `/NOTAS/NOTA.TXT`
+  no cartão e reabre o que salvou.
+- **Arquivos**: navega nas pastas do SD de verdade, com voltar e paginação.
+- **Synth**: piano de uma oitava no DAC da caixinha.
+- **Player Dingoamp**: cara de Winamp antigo, lista os `.wav` de `/MUSICAS`
+  e da raiz do SD, com play/pause/stop/anterior/próxima/mudo/volume. Toca
+  WAV PCM (8/16 bits, mono/estéreo) lido em pedaços, sem travar a tela. Se
+  não houver música no cartão, o firmware cria `/MUSICAS/EXEMPLO.WAV`
+  sozinho no boot. MP3 ficou para depois de medir memória na placa.
+- **Wi-Fi com NTP**: procura redes, conecta com senha pelo teclado, mostra
+  IP e acerta o relógio por NTP (fuso -3). A rede conectada fica salva na
+  NVS e reconecta sozinha no boot. A senha nunca aparece na tela, na página
+  web nem na serial.
+- **Página web preta e vermelha**: com o Wi-Fi conectado, a própria placa
+  serve uma página na porta 80, simples e no estilo do Dingo Blog (fundo
+  escuro, cards, vermelho nos detalhes), sem arquivo externo. A tela de
+  Wi-Fi mostra o endereço para abrir no navegador do note/celular na mesma
+  rede: `http://IP-da-placa/` ou `http://dingoos.local/`. A página mostra
+  sessão, rede/IP, relógio, heap livre com barrinha, uso do SD, arquivos do
+  cartão e músicas, e controla volume geral, mudo e o Dingoamp
+  (tocar/pausar/parar). Tem também `/api/status` em JSON.
+- **Sistema**: visualizador de memória em tempo real, barrinha gráfica de
+  pixel segmentada, maior bloco, tamanho do app na flash, uso do SD e
+  histórico do heap.
+- **Config**: chip, flash, RAM livre, CPU, SD, toque bruto e trocar usuário.
 - Protetor de tela **Matrix** (verde no preto) após 30 s sem toque;
-  tocar acorda
+  tocar acorda.
 - **Sons chiptune** na caixinha (DAC GPIO26): boot, clique, abrir/fechar
-  janela, acordar do protetor e ponto no jogo — sem estalos, DAC em zero
-  quando ocioso
-- Log na serial (115200): boot, toques e heap livre
+  janela, acordar do protetor e ponto no jogo — sem estalos nem tec tec,
+  DAC em zero quando ocioso.
+- Log na serial (115200): boot, toques, heap livre e comandos (abaixo).
+
+Tamanho da v2 na placa do Rodrigo: **978.977 bytes de flash** (74,7% da
+partição do app), RAM estática de 53.200 bytes (16,2%) e heap livre em
+torno de 293 KB no boot.
+
+## Cartão de memória
+
+O cartão precisa estar em **FAT32**. exFAT e NTFS não montam no ESP32 — foi
+o que aconteceu no teste real: um cartão de 64 GB em NTFS só passou a
+funcionar depois de formatado em FAT32 pelo próprio firmware (comando
+`FORMATAR SD`, abaixo). Ao montar, o sistema cria `/MUSICAS` e `/NOTAS`.
+
+Para tocar no Dingoamp, salve WAVs leves em `/MUSICAS` (mono, taxa baixa,
+por exemplo 16 kHz 8 bits) pelo computador ou pelo comando serial `UPLOAD`.
 
 ## Pinos (CYD)
 
@@ -57,32 +106,70 @@ antes de inicializar o toque.
 Pré-requisitos: [PlatformIO](https://platformio.org/) (CLI ou VS Code) e a
 placa espetada no USB (CH340).
 
+Para Linux:
+
 ```bash
+git clone https://github.com/tiodingo/dingo-os-cyd-.git
+cd dingo-os-cyd-
 pio run              # compila
 pio run -t upload    # grava (porta /dev/ttyUSB0, ajuste no platformio.ini)
 pio device monitor   # serial 115200
 ```
 
+Para Windows (troque `COM3` pela porta da sua placa no Gerenciador de
+Dispositivos; se a placa não aparecer, instale o driver CH340):
+
+```powershell
+git clone https://github.com/tiodingo/dingo-os-cyd-.git
+cd dingo-os-cyd-
+pio run
+pio run -t upload --upload-port COM3
+pio device monitor --port COM3
+```
+
 > 💡 Antes de gravar por cima de qualquer firmware, faça backup da flash:
 > `esptool --port /dev/ttyUSB0 --baud 460800 read-flash 0x0 0x400000 backup.bin`
+> (no Windows, troque `/dev/ttyUSB0` por `COM3`).
+
+## Comandos seriais
+
+No monitor serial (115200), uma linha por comando:
+
+- `t` — autoteste: desenha todos os apps e registra o heap de cada um.
+- `web` — mostra o estado do servidor da página web.
+- `sdinfo` — tipo/tamanho do cartão; se não montar, lê o setor 0/partição
+  e identifica a assinatura (ex.: NTFS/exFAT) sem apagar nada.
+- `listar` — lista recursivamente o cartão montado.
+- `FORMATAR SD` — **apaga tudo do cartão** e cria FAT32 pelo próprio ESP32;
+  depois remonta e cria `/MUSICAS`, `/NOTAS` e o WAV de exemplo. A frase
+  precisa ser exata, em maiúsculas.
+- `UPLOAD /MUSICAS/NOME.WAV tamanho crc32hex` — recebe um WAV pela serial
+  em blocos de 256 bytes, com confirmação por bloco e CRC32 no fim. Só
+  aceita `.WAV` dentro de `/MUSICAS`, até 2 MB.
+- `REMOVER /MUSICAS/NOME.WAV` — apaga um WAV de `/MUSICAS` (sem subpastas).
 
 ## Estrutura
 
 ```
 platformio.ini   # ambiente, driver da tela e pinos via build_flags
-src/main.cpp     # o Dingo OS inteiro (interface, toque, som, Matrix)
+src/main.cpp     # o Dingo OS inteiro (boot, interface, toque, som, web)
 ```
 
 Bibliotecas: [TFT_eSPI](https://github.com/Bodmer/TFT_eSPI) e
 [XPT2046_Touchscreen](https://github.com/PaulStoffregen/XPT2046_Touchscreen).
 Plataforma fixada em `espressif32@6.9.0` (Arduino 2.x), leve e estável.
 
-## Vem na v2
+## Histórico
 
-- Relógio de verdade por Wi-Fi/NTP
-- Player de MP3 do SD e rádio streaming
-- Planilha editável, temas, arrastar janela
-- Calibração do toque na própria tela
+- **v1** (18/12/2026): desktop retrô com ícones, Arquivos listando o SD,
+  jogo do alvo, protetor Matrix e sons chiptune — 387 KB, sem PSRAM.
+- **v2.0** (18/12/2026): boot terminal verde, login com sessão, Breakout e
+  Campo Minado, calculadora, editor salvando no SD, Arquivos nas pastas,
+  Synth, Dingoamp WAV, volume geral no canto, Wi-Fi com NTP, visualizador
+  de memória, página web preta e vermelha e comandos seriais do cartão.
+
+Ideias para depois: MP3 no player (medindo memória), rádio streaming,
+planilha editável, temas e calibração do toque na própria tela.
 
 ## Licença
 
