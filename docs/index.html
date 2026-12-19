@@ -154,8 +154,8 @@ footer{border-top:1px solid var(--border);margin-top:64px;background:rgba(10,10,
 <button class="brand" onclick="switchSection('welcome')"><span class="logo">💀</span><span><b>Dingo Projects</b><span class="badge">Dingo OS v2</span><small>Maker • ESP32 CYD • código aberto</small></span></button>
 <div class="actions no-scrollbar">
 <a class="pill" href="https://www.dingoblog.com/2026/12/dingo-os-esp32-cyd.html" target="_blank" rel="noopener">Matéria no blog</a>
+<button class="pill" onclick="switchSection('paginaweb')" title="Página de acesso ao Dingo OS (dingoos.local)">🌐 WebServer</button>
 <button class="pill" onclick="switchSection('simulator')">▶ Simulador</button>
-<button class="pill" onclick="switchSection('paginaweb')">🌐 Página de acesso</button>
 <a class="pill" href="https://github.com/tiodingo/dingo-os-cyd-" target="_blank" rel="noopener">★ GitHub</a>
 <button class="pill flasher" onclick="goWebFlasher()">⚡ Web Flasher</button>
 </div></div></header>
@@ -325,8 +325,10 @@ function getSectionHTML(s){
     <li>Se a placa não aparecer, troque o cabo, confira o driver CH340 e tente outra porta USB.</li>
    </ul>
    <p class="warn"><b>Aviso de backup:</b> gravar apaga o firmware que está na placa. Se ela tem algo que você quer guardar, faça primeiro o backup da flash original no passo 2 abaixo. Sem backup, não tem volta.</p>
+   <p><b>✅ Suas configurações ficam:</b> gravar pelo Web Flasher atualiza só o sistema e <b>mantém o Wi-Fi, a sessão (seu nome), o volume e o clima salvos</b>. A placa reinicia do jeito que estava, só com o Dingo OS novo — não precisa configurar nada de novo.</p>
+   <p><b>🧹 Instalação limpa apaga tudo:</b> se você marcar a opção de instalação limpa abaixo, apaga também essas configurações e a placa <b>volta como nova</b>: pede seu nome no login e precisa conectar no Wi-Fi outra vez. Use só para começar do zero ou se alguma configuração estiver travada.</p>
    <label><input type="checkbox" id="install-confirm" onchange="document.getElementById('web-install-btn').disabled=!this.checked"><span>Confirmo que é um <b>ESP32 CYD clássico sem PSRAM</b> e que fiz backup da flash ou aceito apagar o firmware atual.</span></label>
-   <label><input type="checkbox" id="install-erase"><span>Instalação limpa: apagar também as configurações salvas na placa (Wi-Fi, sessão, volume e clima). Sem marcar, elas são preservadas.</span></label>
+   <label><input type="checkbox" id="install-erase"><span><b>Instalação limpa (apaga tudo):</b> apagar também as configurações salvas na placa (Wi-Fi, sessão, volume e clima) e voltar como novo. <b>Sem marcar, tudo fica salvo.</b></span></label>
    <button class="cta hot" id="web-install-btn" disabled onclick="installDingoOSWeb()">⚡ Conectar a placa e gravar o Dingo OS</button>
    <div class="progress" aria-hidden="true"><i id="install-progress"></i></div>
    <p class="muted" id="install-status">Pronto para conectar. Firmware v2, placa CYD clássica sem PSRAM.</p>
