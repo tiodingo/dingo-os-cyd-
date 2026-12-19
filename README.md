@@ -30,21 +30,27 @@ https://www.dingoblog.com/2026/12/dingo-os-esp32-cyd.html
   a um, nome digitado letra a letra com cursor piscando ao fim de cada linha.
   Fecha com "Pronto!" e entra no login. A linha do cartão mostra o resultado
   real da montagem.
-- **Login fake com sessão**: pede o nome no teclado da tela, guarda na NVS e
-  o nome fica como sessão ativa na barra de tarefas. Trocar usuário em Config.
-- **Área de trabalho** vermelho/preto com 9 ícones: Arquivos, Jogos, Calc,
-  Editor, Synth, Player, Wi-Fi, Sistema e Config. Barra de tarefas com botão
+- **Login com sessão e perfil no cartão**: pede o nome no teclado da tela e
+  o nome fica como sessão ativa na barra de tarefas. Cada nome ganha sua
+  pastinha `/PERFIS/NOME/` no SD, com volume/mudo próprios, nota do Editor
+  (`NOTA.TXT`) e recordes dos jogos (`PERFIL.TXT`). Trocar usuário em Config.
+  Sem cartão, a sessão continua guardada na NVS como reserva.
+- **Área de trabalho** vermelho/preto com 10 ícones: Arquivos, Jogos, Calc,
+  Editor, Synth, Player, Wi-Fi, Sistema, Config e Clima. Barra de tarefas com botão
   **Iniciar**, nome da sessão, volume e relógio. Toque abre janela (uma por
   vez) com barra de título e botão fechar; menu Iniciar lista os aplicativos.
 - **Volume geral no canto**: botão de alto-falante na barra de tarefas,
   encostado no relógio. Toque abre controle rápido com slider, `-`, `+` e
   `MUDO`, valendo para bipes, Synth e player. Padrão inicial de **35%** e a
-  escolha fica salva na NVS.
+  escolha fica salva no perfil do cartão, no `CONFIG.TXT` e na NVS.
 - **Jogos**: Breakout (raquete arrastando o dedo), Campo Minado 8×8 (toque
-  abre, segurar põe bandeira) e o Alvo clássico da v1.
+  abre, segurar põe bandeira) e o Alvo clássico da v1. Os recordes ficam no
+  perfil do cartão: maior pontuação do Breakout, vitórias e melhor tempo
+  do Campo Minado.
 - **Calc**: calculadora simples.
-- **Editor**: texto digitado no teclado da tela, salva em `/NOTAS/NOTA.TXT`
-  no cartão e reabre o que salvou.
+- **Editor**: texto digitado no teclado da tela, salva na nota do perfil
+  logado (`/PERFIS/NOME/NOTA.TXT`) e reabre o que salvou. Sem login/perfil,
+  usa a nota geral `/NOTAS/NOTA.TXT`.
 - **Arquivos**: navega nas pastas do SD de verdade, com voltar e paginação.
 - **Synth**: piano de uma oitava no DAC da caixinha.
 - **Player Dingoamp**: cara de Winamp antigo, lista os `.wav` de `/MUSICAS`
@@ -53,17 +59,42 @@ https://www.dingoblog.com/2026/12/dingo-os-esp32-cyd.html
   não houver música no cartão, o firmware cria `/MUSICAS/EXEMPLO.WAV`
   sozinho no boot. MP3 ficou para depois de medir memória na placa.
 - **Wi-Fi com NTP**: procura redes, conecta com senha pelo teclado, mostra
-  IP e acerta o relógio por NTP (fuso -3). A rede conectada fica salva na
-  NVS e reconecta sozinha no boot. A senha nunca aparece na tela, na página
-  web nem na serial.
+  IP e acerta o relógio por NTP (fuso -3). A rede conectada fica salva no
+  `CONFIG.TXT` do cartão e na NVS, e reconecta sozinha no boot. A senha
+  nunca aparece na tela, na página web nem na serial — mas fica legível no
+  arquivo do cartão (veja o aviso abaixo).
 - **Página web preta e vermelha**: com o Wi-Fi conectado, a própria placa
   serve uma página na porta 80, simples e no estilo do Dingo Blog (fundo
   escuro, cards, vermelho nos detalhes), sem arquivo externo. A tela de
   Wi-Fi mostra o endereço para abrir no navegador do note/celular na mesma
   rede: `http://IP-da-placa/` ou `http://dingoos.local/`. A página mostra
   sessão, rede/IP, relógio, heap livre com barrinha, uso do SD, arquivos do
-  cartão e músicas, e controla volume geral, mudo e o Dingoamp
+  cartão e músicas, o card do Clima (colar/trocar o link do serviço) e
+  controla volume geral, mudo e o Dingoamp
   (tocar/pausar/parar). Tem também `/api/status` em JSON.
+- **Clima com link livre**: a pessoa escolhe o serviço de clima que quiser,
+  cola o link no card **Clima** da página web e ele fica salvo no
+  `CONFIG.TXT` do cartão e na NVS, dentro do Dingo OS. A placa busca a cada 15 minutos (em tarefa separada,
+  sem travar a tela) e o ícone **Clima** mostra temperatura, condição,
+  umidade/vento quando o serviço manda, última atualização e a fonte; a
+  temperatura também aparece no topo da área de trabalho. Já vem
+  preenchido, sem chave, com o Open-Meteo de Matinhos. O link precisa
+  devolver JSON ou texto bem sintetizado (não a página visual do site):
+  aceita Open-Meteo, wttr.in (`https://wttr.in/Matinhos?format=j1`),
+  OpenWeather/outro JSON com `temp`/`temperature` +
+  `description`/`condition` (a chave vai no próprio link e nunca aparece
+  na serial) e texto simples tipo `28 °C ensolarado`. Campo vazio desativa.
+- **Backup Secreto**: ponte de backup pelo navegador, em destaque na
+  página com ar de hacker (preto/vermelho e terminal verde, cursor
+  piscando). A placa pode ficar numa bateria em qualquer lugar da casa ou
+  na rua conectada no hotspot do celular: pela página a pessoa envia
+  foto, texto ou qualquer arquivo direto para `/BACKUP` no SD (upload em
+  pedaços, sem carregar o arquivo na RAM), cola texto rápido, vê a lista
+  do cofre com tamanhos e baixa de volta pelo navegador. O nome é
+  preservado quando couber no FAT (espaço/acento viram `_`); se já
+  existir um igual, o novo ganha `_1`, `_2`... sem apagar o antigo. A
+  página mostra o espaço livre e erro claro se faltar espaço ou o SD não
+  estiver montado. A música pausa durante envio/download e volta depois.
 - **Sistema**: visualizador de memória em tempo real, barrinha gráfica de
   pixel segmentada, maior bloco, tamanho do app na flash, uso do SD e
   histórico do heap.
@@ -75,16 +106,42 @@ https://www.dingoblog.com/2026/12/dingo-os-esp32-cyd.html
   DAC em zero quando ocioso.
 - Log na serial (115200): boot, toques, heap livre e comandos (abaixo).
 
-Tamanho da v2 na placa do Rodrigo: **978.977 bytes de flash** (74,7% da
-partição do app), RAM estática de 53.200 bytes (16,2%) e heap livre em
-torno de 293 KB no boot.
+Tamanho na placa do Rodrigo (v2 + Clima + Backup Secreto + config/perfis
+no cartão): **1.174.165 bytes de flash** (89,6% da partição do app; o
+HTTPS do clima pesa), RAM estática de 55.800 bytes (17,0%) e heap livre
+em torno de 289 KB no boot.
 
 ## Cartão de memória
 
 O cartão precisa estar em **FAT32**. exFAT e NTFS não montam no ESP32 — foi
 o que aconteceu no teste real: um cartão de 64 GB em NTFS só passou a
 funcionar depois de formatado em FAT32 pelo próprio firmware (comando
-`FORMATAR SD`, abaixo). Ao montar, o sistema cria `/MUSICAS` e `/NOTAS`.
+`FORMATAR SD`, abaixo). Ao montar, o sistema cria `/MUSICAS`, `/NOTAS`,
+`/BACKUP` (o cofre do Backup Secreto), `/DINGOOS` e `/PERFIS`.
+
+### Configurações e perfis no cartão (expansão)
+
+A placa é pequena, o cartão é a expansão. No boot, se houver cartão, o
+sistema lê **`/DINGOOS/CONFIG.TXT`** — arquivo de texto legível, uma
+`chave=valor` por linha — e usa rede Wi-Fi (`wifi_ssid`/`wifi_senha`),
+sessão (`sessao`), `volume`, `mudo` e link do clima (`clima_url`) de lá,
+sincronizando a memória interna. Se o arquivo não existir, ele é criado a
+partir do que já estava salvo na placa. Ao mudar rede, sessão, volume ou
+link do clima, o arquivo é gravado de volta. Sem cartão, a memória interna
+(NVS) continua como reserva e o sistema funciona igual. Espetar o cartão
+em outra placa com Dingo OS traz as configurações junto.
+
+> ⚠️ **A senha do Wi-Fi fica legível no `CONFIG.TXT`.** É a escolha do
+> dono para o cartão funcionar como expansão/backup das configurações:
+> quem pegar o cartão e abrir o arquivo lê a senha da rede (e a chave do
+> serviço de clima, se o link tiver uma). Guarde o cartão como guardaria
+> a senha anotada. A senha continua nunca aparecendo na tela, na página
+> web nem na serial.
+
+Cada nome de login ganha **`/PERFIS/NOME/`** com `PERFIL.TXT` (volume,
+mudo e recordes do Breakout/Campo Minado) e `NOTA.TXT` (a nota do Editor
+daquela pessoa). O login lê o perfil do cartão; nome novo cria a pastinha
+na hora.
 
 Para tocar no Dingoamp, salve WAVs leves em `/MUSICAS` (mono, taxa baixa,
 por exemplo 16 kHz 8 bits) pelo computador ou pelo comando serial `UPLOAD`.
@@ -137,6 +194,10 @@ No monitor serial (115200), uma linha por comando:
 
 - `t` — autoteste: desenha todos os apps e registra o heap de cada um.
 - `web` — mostra o estado do servidor da página web.
+- `clima` — mostra temperatura/condição/fonte e força uma nova busca.
+- `config` — mostra a fonte das configurações (SD ou NVS), rede, sessão,
+  volume, clima, perfil e recordes (sem mostrar senha nem link).
+- `perfil NOME` — troca a sessão e carrega/cria o perfil daquele nome no SD.
 - `sdinfo` — tipo/tamanho do cartão; se não montar, lê o setor 0/partição
   e identifica a assinatura (ex.: NTFS/exFAT) sem apagar nada.
 - `listar` — lista recursivamente o cartão montado.
@@ -167,6 +228,11 @@ Plataforma fixada em `espressif32@6.9.0` (Arduino 2.x), leve e estável.
   Campo Minado, calculadora, editor salvando no SD, Arquivos nas pastas,
   Synth, Dingoamp WAV, volume geral no canto, Wi-Fi com NTP, visualizador
   de memória, página web preta e vermelha e comandos seriais do cartão.
+  Depois: Clima por link livre, Backup Secreto pelo navegador, autocura
+  do barramento toque/SD (upload abortado não mata mais o toque nem
+  prende o protetor Matrix; comandos seriais `matrix`, `acordar`, `status`)
+  e expansão pelo cartão: `CONFIG.TXT` legível e perfis com volume, nota
+  e recordes em `/PERFIS/NOME/`.
 
 Ideias para depois: MP3 no player (medindo memória), rádio streaming,
 planilha editável, temas e calibração do toque na própria tela.
