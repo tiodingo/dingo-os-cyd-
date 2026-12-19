@@ -6,7 +6,17 @@ do [Dingo Blog](https://www.dingoblog.com), inspirado na ideia do V OS
 (Volos Projects) para ESP32-S3 — mas feito do zero e enxuto para o ESP32
 clássico, **sem PSRAM**.
 
-**Versão atual: 2.0** (18/12/2026). Matéria do projeto:
+**Versão atual: 2.0** (18/12/2026).
+
+## 🌐 Página do projeto
+
+**👉 https://tiodingo.github.io/dingo-os-cyd-/**
+
+Lá tem a apresentação completa do sistema, com prints e explicação de cada
+parte, simulador, a cópia navegável de exemplo da página WebServer da placa
+e o **Web Flasher** para gravar o Dingo OS direto pelo navegador.
+
+Matéria do projeto:
 https://www.dingoblog.com/2026/12/dingo-os-esp32-cyd.html
 
 ## A placa
