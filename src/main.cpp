@@ -10,6 +10,8 @@
 // hacker preto/vermelho/verde) e expansao pelo cartao: configuracoes
 // legiveis em /DINGOOS/CONFIG.TXT e perfis em /PERFIS/NOME/ (volume,
 // nota e recordes), com a NVS como reserva sem cartao. Uma janela por vez.
+// DingoScript v1: linguagem de script propria em portugues (interpretador
+// em dingo_script.h), editor na tela, exemplos prontos e /SCRIPTS/MEU.DS.
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 #include <SPI.h>
@@ -25,7 +27,10 @@
 #include <Preferences.h>
 #include <time.h>
 #include <esp_system.h>
+#include <esp_ota_ops.h>
+#include <esp_partition.h>
 #include <XPT2046_Touchscreen.h>
+#include "dingo_script.h"
 
 TFT_eSPI tft;
 Preferences prefs;
@@ -207,11 +212,12 @@ static void somErro()   { somNota(220,140); somNota(185,200); }
 // ---------- Apps / telas ----------
 enum AppId { APP_NONE = -1, APP_ARQUIVOS, APP_JOGOS, APP_CALC, APP_EDITOR,
              APP_SYNTH, APP_PLAYER, APP_WIFI, APP_SISTEMA, APP_CONFIG,
-             APP_CLIMA, APP_COUNT };
+             APP_CLIMA, APP_LOJA, APP_SCRIPT, APP_COUNT };
 const char* APP_NAMES[APP_COUNT] = {"Arquivos","Jogos","Calc","Editor","Synth",
-                                    "Player","Wi-Fi","Sistema","Config","Clima"};
+                                    "Player","Wi-Fi","Sistema","Config","Clima",
+                                    "Dingo Loja","Script"};
 const uint16_t APP_COLORS[APP_COUNT] = {C_YELLOW, C_RED_LT, C_GREEN, C_CYAN,
-  C_PURPLE, C_ORANGE, C_BLUE, C_GREEN, C_GREY, C_YELLOW};
+  C_PURPLE, C_ORANGE, C_BLUE, C_GREEN, C_GREY, C_YELLOW, C_RED, C_GREEN};
 
 enum Screen { SCR_BOOT, SCR_LOGIN, SCR_DESKTOP, SCR_MATRIX, SCR_KEYBOARD };
 Screen screen = SCR_BOOT;
@@ -422,6 +428,7 @@ static bool configSaveNow() {
   sdBus();
   if (!SD.exists("/DINGOOS")) SD.mkdir("/DINGOOS");
   if (!SD.exists("/PERFIS")) SD.mkdir("/PERFIS");
+  if (!SD.exists("/SCRIPTS")) SD.mkdir("/SCRIPTS");
   bool ok = sdWriteTextAtomic("/DINGOOS/CONFIG.TXT", configContent());
   touchBus();
   cfgDirty = !ok;
@@ -1031,6 +1038,21 @@ static void drawAppIcon(AppId app, int cx, int cy) {
         tft.fillCircle(cx + cos(a) * 13, cy + sin(a) * 13, 3, col);
       }
       break;
+    case APP_LOJA:
+      // lojinha: toldo listrado vermelho/branco, corpo e porta
+      for (int i = 0; i < 4; i++)
+        tft.fillRect(cx - 14 + i * 7, cy - 13, 7, 7,
+                     i % 2 ? C_WHITE : col);
+      tft.fillRect(cx - 11, cy - 6, 22, 19, C_WHITE);
+      tft.fillRect(cx - 4, cy + 1, 8, 12, col);
+      tft.fillCircle(cx + 2, cy + 7, 1, C_WHITE);
+      break;
+    case APP_SCRIPT:
+      // terminalzinho verde com ">_" do DingoScript
+      tft.fillRect(cx - 14, cy - 11, 28, 22, TFT_BLACK);
+      tft.drawRect(cx - 14, cy - 11, 28, 22, col);
+      textL(">_", cx - 10, cy - 7, 2, col);
+      break;
     default: break;
   }
   // Nome comecando 1 px abaixo da caixa; a fonte 2 ocupa cerca de
@@ -1060,14 +1082,20 @@ static void drawDesktop() {
   tft.drawRect(0, 0, 240, 320, C_RED);
 }
 
-// ---------- Teclado na tela (login, editor, senha Wi-Fi) ----------
-enum KbPurpose { KB_LOGIN, KB_EDITOR, KB_WIFI };
+// ---------- Teclado na tela (login, editor, senha Wi-Fi, DingoScript) ----------
+enum KbPurpose { KB_LOGIN, KB_EDITOR, KB_WIFI, KB_SCRIPT };
 KbPurpose kbPurpose = KB_LOGIN;
 String kbText = "";
 String kbTitle = "";
 bool kbMasked = false;
+bool kbSymbols = false;  // pagina de simbolos do editor DingoScript
 int kbMax = 12;
 const char* KB_ROWS[4] = {"1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM.,!"};
+const char* KB_SYMBOL_ROWS[3] = {"=+*/%()<>:",";_#@$&?|^~","[]{}'\"\\!,."};
+static const char* kbRow(int r) {
+  if (kbPurpose == KB_SCRIPT && kbSymbols && r < 3) return KB_SYMBOL_ROWS[r];
+  return KB_ROWS[r];
+}
 #define KB_Y 140
 #define KB_KEY_W 22
 #define KB_KEY_H 24
@@ -1084,6 +1112,25 @@ static void drawKbInput() {
       String ln = t.substring(start + i * maxChars, start + (i + 1) * maxChars);
       textL(ln.c_str(), 16, 96 + i * 13, 2, C_WHITE);
     }
+  } else if (kbPurpose == KB_SCRIPT) {
+    // ultimas 3 linhas do script, respeitando as quebras de linha
+    String linhas[3] = {"", "", ""};
+    int atual = 0;
+    for (size_t i = 0; i < kbText.length(); i++) {
+      if (kbText[i] == '\n') {
+        atual++;
+        if (atual > 2) { linhas[0] = linhas[1]; linhas[1] = linhas[2]; atual = 2; }
+        linhas[atual] = "";
+      } else if (linhas[atual].length() < 26) {
+        linhas[atual] += kbText[i];
+      }
+    }
+    for (int i = 0; i < 3; i++)
+      textL(linhas[i].c_str(), 16, 96 + i * 13, 2,
+            i == atual ? C_GREEN : C_GREY);
+    // cursor no fim da linha atual
+    int cx = 16 + tft.textWidth(linhas[atual].c_str(), 2) + 2;
+    if (cx < 224) tft.fillRect(cx, 98 + atual * 13, 7, 10, C_GREEN);
   } else {
     String show = kbMasked ? String("****************").substring(0, kbText.length()) : kbText;
     if (show.length() == 0) show = "_";
@@ -1097,6 +1144,9 @@ static void drawKeyboard() {
   if (kbPurpose == KB_EDITOR) {
     textC("Editor de texto - salva no SD", 120, 44, 2, C_GREY);
     textC("/NOTAS/NOTA.TXT", 120, 62, 2, C_GREY);
+  } else if (kbPurpose == KB_SCRIPT) {
+    textC("DingoScript - um comando por linha", 120, 44, 2, C_GREY);
+    textC("LINHA quebra, SIMB mostra simbolos", 120, 62, 2, C_GREY);
   } else if (kbPurpose == KB_WIFI) {
     textC("senha da rede (toque OK)", 120, 44, 2, C_GREY);
   } else {
@@ -1108,20 +1158,44 @@ static void drawKeyboard() {
       int x = 2 + c * (KB_KEY_W + 2), y = KB_Y + r * (KB_KEY_H + 2);
       tft.fillRoundRect(x, y, KB_KEY_W, KB_KEY_H, 4, C_PANEL);
       tft.drawRoundRect(x, y, KB_KEY_W, KB_KEY_H, 4, C_GREY);
-      char s[2] = {KB_ROWS[r][c], 0};
+      char s[2] = {kbRow(r)[c], 0};
       textC(s, x + KB_KEY_W / 2, y + 4, 2, C_WHITE);
     }
   }
   int by = KB_Y + 4 * (KB_KEY_H + 2) + 2;
-  // ESPACO | APAGAR | OK
-  tft.fillRoundRect(2, by, 92, 28, 4, C_PANEL);
-  tft.drawRoundRect(2, by, 92, 28, 4, C_GREY);
-  textC("ESPACO", 48, by + 6, 2, C_WHITE);
-  tft.fillRoundRect(98, by, 66, 28, 4, C_PANEL);
-  tft.drawRoundRect(98, by, 66, 28, 4, C_ORANGE);
-  textC("APAGAR", 131, by + 6, 2, C_ORANGE);
-  tft.fillRoundRect(168, by, 70, 28, 4, C_RED);
-  textC(kbPurpose == KB_LOGIN ? "ENTRAR" : "OK", 203, by + 6, 2, C_WHITE);
+  if (kbPurpose == KB_SCRIPT) {
+    // SIMB/ABC | ESPACO | APAGAR | LINHA
+    tft.fillRoundRect(2, by, 44, 28, 4, C_PANEL);
+    tft.drawRoundRect(2, by, 44, 28, 4, C_CYAN);
+    textC(kbSymbols ? "ABC" : "SIMB", 24, by + 6, 2, C_CYAN);
+    tft.fillRoundRect(50, by, 56, 28, 4, C_PANEL);
+    tft.drawRoundRect(50, by, 56, 28, 4, C_GREY);
+    textC("ESPACO", 78, by + 6, 2, C_WHITE);
+    tft.fillRoundRect(110, by, 58, 28, 4, C_PANEL);
+    tft.drawRoundRect(110, by, 58, 28, 4, C_ORANGE);
+    textC("APAGAR", 139, by + 6, 2, C_ORANGE);
+    tft.fillRoundRect(172, by, 66, 28, 4, C_RED);
+    textC("LINHA", 205, by + 6, 2, C_WHITE);
+    // RODAR | SALVAR | VOLTAR
+    tft.fillRoundRect(2, by + 32, 76, 28, 4, C_GREEN_D);
+    textC("RODAR", 40, by + 38, 2, C_WHITE);
+    tft.fillRoundRect(82, by + 32, 76, 28, 4, C_PANEL);
+    tft.drawRoundRect(82, by + 32, 76, 28, 4, C_GREY);
+    textC("SALVAR", 120, by + 38, 2, C_WHITE);
+    tft.fillRoundRect(162, by + 32, 76, 28, 4, C_PANEL);
+    tft.drawRoundRect(162, by + 32, 76, 28, 4, C_GREY);
+    textC("VOLTAR", 200, by + 38, 2, C_WHITE);
+  } else {
+    // ESPACO | APAGAR | OK
+    tft.fillRoundRect(2, by, 92, 28, 4, C_PANEL);
+    tft.drawRoundRect(2, by, 92, 28, 4, C_GREY);
+    textC("ESPACO", 48, by + 6, 2, C_WHITE);
+    tft.fillRoundRect(98, by, 66, 28, 4, C_PANEL);
+    tft.drawRoundRect(98, by, 66, 28, 4, C_ORANGE);
+    textC("APAGAR", 131, by + 6, 2, C_ORANGE);
+    tft.fillRoundRect(168, by, 70, 28, 4, C_RED);
+    textC(kbPurpose == KB_LOGIN ? "ENTRAR" : "OK", 203, by + 6, 2, C_WHITE);
+  }
   if (kbPurpose == KB_EDITOR) {
     tft.fillRoundRect(2, by + 32, 116, 28, 4, C_GREEN_D);
     textC("SALVAR SD", 60, by + 38, 2, C_WHITE);
@@ -1131,14 +1205,14 @@ static void drawKeyboard() {
   }
   tft.drawRect(0, 0, 240, 320, C_RED);
 }
-// retorna: 0 nada, 1 OK, 2 voltar, 3 salvar
+// retorna: 0 nada, 1 OK, 2 voltar, 3 salvar, 4 rodar (DingoScript)
 static int kbTap(int x, int y) {
   for (int r = 0; r < 4; r++) {
     int ky = KB_Y + r * (KB_KEY_H + 2);
     if (y >= ky && y < ky + KB_KEY_H) {
       int c = (x - 2) / (KB_KEY_W + 2);
       if (c >= 0 && c < 10 && (int)kbText.length() < kbMax) {
-        kbText += KB_ROWS[r][c];
+        kbText += kbRow(r)[c];
         somClique();
         drawKbInput();
       }
@@ -1146,6 +1220,29 @@ static int kbTap(int x, int y) {
     }
   }
   int by = KB_Y + 4 * (KB_KEY_H + 2) + 2;
+  if (kbPurpose == KB_SCRIPT) {
+    if (y >= by && y < by + 28) {
+      if (x < 46) {
+        kbSymbols = !kbSymbols;
+        somClique();
+        drawKeyboard();
+      } else if (x < 106) {
+        if ((int)kbText.length() < kbMax) { kbText += ' '; somClique(); drawKbInput(); }
+      } else if (x < 168) {
+        if (kbText.length()) kbText.remove(kbText.length() - 1);
+        somClique(); drawKbInput();
+      } else {
+        if ((int)kbText.length() < kbMax) { kbText += '\n'; somClique(); drawKbInput(); }
+      }
+      return 0;
+    }
+    if (y >= by + 32 && y < by + 60) {
+      if (x < 78) return 4;        // RODAR
+      if (x < 158) return 3;       // SALVAR
+      return 2;                    // VOLTAR
+    }
+    return 0;
+  }
   if (y >= by && y < by + 28) {
     if (x < 94) {
       if ((int)kbText.length() < kbMax) { kbText += ' '; somClique(); drawKbInput(); }
@@ -1164,6 +1261,7 @@ static int kbTap(int x, int y) {
 static void openKeyboard(KbPurpose p, const String &title, const String &initial,
                          bool masked, int maxLen) {
   kbPurpose = p; kbTitle = title; kbText = initial; kbMasked = masked; kbMax = maxLen;
+  kbSymbols = false;
   screen = SCR_KEYBOARD;
   drawKeyboard();
 }
@@ -1277,6 +1375,7 @@ static bool sdEnsureDirsAndExample() {
   if (!SD.exists("/BACKUP")) SD.mkdir("/BACKUP");
   if (!SD.exists("/DINGOOS")) SD.mkdir("/DINGOOS");
   if (!SD.exists("/PERFIS")) SD.mkdir("/PERFIS");
+  if (!SD.exists("/SCRIPTS")) SD.mkdir("/SCRIPTS");
   bool created = false;
   if (!sdHasWav()) {
     created = writeExampleWav("/MUSICAS/EXEMPLO.WAV");
@@ -1305,6 +1404,265 @@ static void drawWindowFrame() {
 }
 static void clearWindowBody() {
   tft.fillRect(WIN_X + 2, WIN_Y + 34, WIN_W - 4, WIN_H - 36, C_PANEL);
+}
+
+static void drawWindowContent();  // definida mais abaixo, com os outros apps
+
+// ---------- DingoScript: app, editor e tela de execucao ----------
+// Interpretador em dingo_script.h. Aqui ficam o desenho de verdade
+// (TFT, som, LED RGB), a janela do app e o salvar/carregar no SD.
+static DsState dsState;
+static char dsCurrent[DS_MAX_SCRIPT + 1] = "";
+static String dsCurrentName = "Ola, caveira";
+static String dsStatus = "";
+static bool dsLoadedOnce = false;
+static bool dsHelpOpen = false;
+static int dsHelpPage = 0;
+static bool dsCanvasActive = false;  // script rodando em tela cheia
+static bool dsCanvasDone = false;    // terminou/erro: toque volta
+static uint16_t dsCanvasBg = 0x0000;
+static bool dsLedReady = false;
+
+static void dsHostClear(void*, uint16_t color) {
+  dsCanvasBg = color;
+  tft.fillScreen(color);
+}
+static void dsHostText(void*, int x, int y, int size, const char* s, uint16_t color) {
+  int font = size <= 1 ? 2 : (size == 2 ? 4 : 6);
+  tft.setTextColor(color, dsCanvasBg);
+  tft.setTextDatum(TL_DATUM);
+  tft.drawString(s, x, y, font);
+}
+static void dsHostPoint(void*, int x, int y, uint16_t color) {
+  tft.fillRect(x, y, 2, 2, color);
+}
+static void dsHostLine(void*, int x1, int y1, int x2, int y2, uint16_t color) {
+  tft.drawLine(x1, y1, x2, y2, color);
+}
+static void dsHostRect(void*, int x, int y, int w, int h, uint16_t color, bool filled) {
+  if (filled) tft.fillRect(x, y, w, h, color);
+  else tft.drawRect(x, y, w, h, color);
+}
+static void dsHostCircle(void*, int x, int y, int r, uint16_t color, bool filled) {
+  if (filled) tft.fillCircle(x, y, r, color);
+  else tft.drawCircle(x, y, r, color);
+}
+static void dsHostSkull(void*, int x, int y, int scale) {
+  drawSkull(x, y, scale, C_WHITE, C_PURPLE);
+}
+static void dsHostSound(void*, int freq, int ms) { somNota((uint16_t)freq, (uint16_t)ms); }
+static void dsLedOff() {
+  if (!dsLedReady) return;
+  digitalWrite(4, HIGH); digitalWrite(16, HIGH); digitalWrite(17, HIGH);
+}
+static void dsHostLed(void*, int r, int g, int b) {
+  // LED RGB do CYD: GPIO 4/16/17, acende com nivel baixo.
+  if (!dsLedReady) {
+    pinMode(4, OUTPUT); pinMode(16, OUTPUT); pinMode(17, OUTPUT);
+    dsLedReady = true;
+  }
+  digitalWrite(4, r ? LOW : HIGH);
+  digitalWrite(16, g ? LOW : HIGH);
+  digitalWrite(17, b ? LOW : HIGH);
+}
+static uint32_t dsHostNow(void*) { return millis(); }
+static int dsHostRandom(void*, int lo, int hi) { return (int)random(lo, hi + 1); }
+static const DsHost DS_HOST = {nullptr, dsHostClear, dsHostText, dsHostPoint,
+  dsHostLine, dsHostRect, dsHostCircle, dsHostSkull, dsHostSound, dsHostLed,
+  dsHostNow, dsHostRandom};
+
+static void dsDrawPararButton() {
+  tft.fillRoundRect(192, 4, 44, 24, 4, C_BG);
+  tft.drawRoundRect(192, 4, 44, 24, 4, C_RED);
+  textC("PARAR", 214, 9, 2, C_WHITE);
+}
+static void dsCanvasFinishBar() {
+  dsLedOff();
+  tft.fillRect(0, 288, 240, 32, C_DARK);
+  tft.drawFastHLine(0, 288, 240, C_RED);
+  if (dsState.errorLine) {
+    char buf[96];
+    snprintf(buf, sizeof(buf), "Erro na linha %d: %s",
+             dsState.errorLine, dsState.error);
+    textCFit(buf, 120, 292, 2, C_RED_LT, 232);
+    textC("toque para voltar e corrigir", 120, 306, 2, C_GREY);
+    somErro();
+  } else {
+    textC("Script terminou - toque p/ voltar", 120, 297, 2, C_GREEN);
+    somPonto();
+  }
+  Serial.printf("[DingoOS] DingoScript %s passos=%lu heap=%lu\n",
+                dsState.errorLine ? "ERRO" : "terminou",
+                (unsigned long)dsState.stepsTotal,
+                (unsigned long)ESP.getFreeHeap());
+}
+static void dsRunCurrent() {
+  dsInit(&dsState, &DS_HOST);
+  dsCanvasActive = true;
+  dsCanvasDone = false;
+  startOpen = false;
+  volumeOpen = false;
+  screen = SCR_DESKTOP;
+  openApp = APP_SCRIPT;
+  lastTouchMs = millis();
+  if (!dsLoad(&dsState, dsCurrent)) {
+    dsCanvasBg = 0x0000;
+    tft.fillScreen(TFT_BLACK);
+    dsCanvasDone = true;
+    dsCanvasFinishBar();
+    return;
+  }
+  dsStart(&dsState);
+  dsDrawPararButton();
+  somAbrir();
+  Serial.printf("[DingoOS] DingoScript rodando: %s (%d linhas)\n",
+                dsCurrentName.c_str(), dsState.lineCount);
+}
+static void dsCloseCanvas() {
+  dsStop(&dsState);
+  dsLedOff();
+  dsCanvasActive = false;
+  dsCanvasDone = false;
+  screen = SCR_DESKTOP;
+  openApp = APP_SCRIPT;
+  drawDesktop();
+  drawWindowFrame();
+  drawWindowContent();
+  somFechar();
+}
+static bool dsSaveToSd() {
+  if (!sdOk || backupOpen) return false;
+  sdBus();
+  if (!SD.exists("/SCRIPTS")) SD.mkdir("/SCRIPTS");
+  File f = SD.open("/SCRIPTS/MEU.DS", FILE_WRITE);
+  bool ok = false;
+  if (f) {
+    ok = f.print(dsCurrent) == strlen(dsCurrent);
+    f.close();
+  }
+  touchBus();
+  Serial.printf("[DingoOS] DingoScript %s /SCRIPTS/MEU.DS\n",
+                ok ? "salvou" : "NAO salvou");
+  return ok;
+}
+static bool dsLoadFromSd() {
+  if (!sdOk) return false;
+  sdBus();
+  File f = SD.open("/SCRIPTS/MEU.DS");
+  bool ok = false;
+  if (f && !f.isDirectory()) {
+    size_t n = 0;
+    while (f.available() && n < DS_MAX_SCRIPT) dsCurrent[n++] = (char)f.read();
+    dsCurrent[n] = 0;
+    ok = n > 0;
+    f.close();
+  }
+  touchBus();
+  if (ok) dsCurrentName = "Meu script (SD)";
+  return ok;
+}
+static void dsAppOpen() {
+  dsHelpOpen = false;
+  if (!dsLoadedOnce) {
+    dsLoadedOnce = true;
+    if (!dsLoadFromSd()) {
+      snprintf(dsCurrent, sizeof(dsCurrent), "%s", DS_EXAMPLES[0]);
+      dsCurrentName = DS_EXAMPLE_NAMES[0];
+    }
+  }
+}
+static const char* DS_HELP_PAGES[3][11] = {
+  {"MOSTRA texto {VAR}", "TEXTO x y tam texto", "COR nome ou 0..9",
+   "FUNDO nome    LIMPA", "PONTO x y [cor]", "LINHA x1 y1 x2 y2",
+   "CAIXA x y larg alt", "MOLDURA x y larg alt", "DISCO x y raio",
+   "CIRCULO x y raio", "CAVEIRA x y escala"},
+  {"FAZ NOME valor", "NOME = valor + 1", "SE NOME > 10",
+   "SENAO ... FIM", "REPETE 10 ... FIM", "ENQUANTO ... FIM",
+   "ESPERA 500 (ms)", "ESPERA_TOQUE", "SOM 880 200   BIP",
+   "LED 1 0 0     TERMINA", "# comentario"},
+  {"Variaveis prontas:", "TOQUE_X  TOQUE_Y", "TOCOU  TEMPO",
+   "LARGURA  ALTURA", "SORTEIA(1, 6)", "ABS RAIZ MIN MAX",
+   "Cores: VERMELHO VERDE", "AZUL AMARELO CIANO", "ROXO ROSA LARANJA",
+   "BRANCO PRETO CINZA", "Um comando por linha!"},
+};
+static void drawScript() {
+  int x = WIN_X + 12;
+  if (dsHelpOpen) {
+    char buf[32];
+    snprintf(buf, sizeof(buf), "Comandos %d/3", dsHelpPage + 1);
+    textL(buf, x, WIN_Y + 40, 4, C_GREEN);
+    for (int i = 0; i < 11; i++)
+      textL(DS_HELP_PAGES[dsHelpPage][i], x, WIN_Y + 64 + i * 13, 2, C_WHITE);
+    int by = WIN_Y + WIN_H - 34;
+    tft.fillRoundRect(x, by, 92, 26, 4, C_RED);
+    textC(dsHelpPage < 2 ? "PROXIMA" : "VOLTAR", x + 46, by + 5, 2, C_WHITE);
+    return;
+  }
+  textL("DingoScript", x, WIN_Y + 40, 4, C_GREEN);
+  textLFit((String("atual: ") + dsCurrentName).c_str(), x, WIN_Y + 66, 2,
+           C_YELLOW, WIN_W - 24);
+  // Exemplos prontos + meu script do SD
+  for (int i = 0; i < DS_EXAMPLE_COUNT + 1; i++) {
+    int iy = WIN_Y + 82 + i * 18;
+    bool meu = i == DS_EXAMPLE_COUNT;
+    tft.fillRoundRect(x, iy, WIN_W - 24, 16, 3, C_DARK);
+    tft.fillCircle(x + 10, iy + 8, 4, meu ? C_YELLOW : C_GREEN);
+    textL(meu ? "Meu script (SD)" : DS_EXAMPLE_NAMES[i], x + 20, iy + 1, 2, C_WHITE);
+  }
+  if (dsStatus.length())
+    textLFit(dsStatus.c_str(), x, WIN_Y + 192, 2, C_GREY, WIN_W - 24);
+  int by = WIN_Y + WIN_H - 34;
+  tft.fillRoundRect(x, by, 62, 26, 4, C_GREEN_D);
+  textC("RODAR", x + 31, by + 5, 2, C_WHITE);
+  tft.fillRoundRect(x + 67, by, 62, 26, 4, C_PANEL);
+  tft.drawRoundRect(x + 67, by, 62, 26, 4, C_GREY);
+  textC("EDITAR", x + 98, by + 5, 2, C_WHITE);
+  tft.fillRoundRect(x + 134, by, 62, 26, 4, C_PANEL);
+  tft.drawRoundRect(x + 134, by, 62, 26, 4, C_GREY);
+  textC("AJUDA", x + 165, by + 5, 2, C_WHITE);
+}
+static void scriptTap(int x, int y) {
+  int lx = WIN_X + 12;
+  int by = WIN_Y + WIN_H - 34;
+  if (dsHelpOpen) {
+    if (y >= by && y < by + 26 && x >= lx && x < lx + 92) {
+      somClique();
+      if (dsHelpPage < 2) dsHelpPage++;
+      else { dsHelpOpen = false; dsHelpPage = 0; }
+      drawWindowContent();
+    }
+    return;
+  }
+  int row = (y - (WIN_Y + 82)) / 18;
+  if (row >= 0 && row < DS_EXAMPLE_COUNT + 1 && y >= WIN_Y + 82 && y < by - 6 &&
+      x >= lx && x < lx + WIN_W - 24) {
+    somClique();
+    if (row < DS_EXAMPLE_COUNT) {
+      snprintf(dsCurrent, sizeof(dsCurrent), "%s", DS_EXAMPLES[row]);
+      dsCurrentName = DS_EXAMPLE_NAMES[row];
+      dsStatus = "exemplo carregado, toque RODAR";
+    } else if (dsLoadFromSd()) {
+      dsStatus = "carregado de /SCRIPTS/MEU.DS";
+    } else {
+      dsStatus = sdOk ? "sem /SCRIPTS/MEU.DS ainda" : "sem SD na placa";
+      somErro();
+    }
+    drawWindowContent();
+    return;
+  }
+  if (y >= by && y < by + 26) {
+    if (x >= lx && x < lx + 62) {
+      dsRunCurrent();
+    } else if (x >= lx + 67 && x < lx + 129) {
+      somClique();
+      openKeyboard(KB_SCRIPT, "DingoScript", String(dsCurrent), false, 1200);
+    } else if (x >= lx + 134 && x < lx + 196) {
+      somClique();
+      dsHelpOpen = true;
+      dsHelpPage = 0;
+      drawWindowContent();
+    }
+  }
 }
 
 // ---------- Player Dingoamp (WAV do SD pelo DAC) ----------
@@ -2688,6 +3046,73 @@ static void drawConfig() {
   textLFit("Dingo OS v2.0 - CYD", x, y + 170, 2, C_RED_LT, WIN_W - 28);
 }
 
+// ---------- Dingo Loja: voltar para o launcher ----------
+// Instalado pela loja, o Dingo OS roda numa particao OTA e o
+// launcher continua guardado na outra. Voltar e so apontar o
+// boot para a outra particao e reiniciar - nada e apagado.
+// Se a outra particao nao tiver firmware valido (ex.: Dingo OS
+// gravado direto pelo cabo, sem loja), avisa e nao reinicia.
+#define LOJA_BTN_X (WIN_X + 20)
+#define LOJA_BTN_Y (WIN_Y + 190)
+#define LOJA_BTN_W (WIN_W - 40)
+#define LOJA_BTN_H 40
+static String lojaErro = "";
+static void drawLoja() {
+  int y = WIN_Y + 40;
+  drawSkull(120, y + 18, 2, C_WHITE, C_PURPLE);
+  textCFit("Voltar pra Dingo Loja?", 120, y + 44, 4, C_WHITE, WIN_W - 20);
+  textCFit("A placa reinicia na loja,", 120, y + 76, 2, C_GREY, WIN_W - 20);
+  textCFit("sem apagar o Dingo OS.", 120, y + 94, 2, C_GREY, WIN_W - 20);
+  const esp_partition_t* atual = esp_ota_get_running_partition();
+  const esp_partition_t* outra = esp_ota_get_next_update_partition(NULL);
+  char buf[64];
+  snprintf(buf, sizeof(buf), "rodando: %s  loja: %s",
+           atual ? atual->label : "?", outra ? outra->label : "nenhuma");
+  textCFit(buf, 120, y + 114, 2, C_GREEN, WIN_W - 20);
+  if (lojaErro.length())
+    textCFit(lojaErro.c_str(), 120, y + 132, 2, C_RED_LT, WIN_W - 20);
+  tft.fillRoundRect(LOJA_BTN_X, LOJA_BTN_Y, LOJA_BTN_W, LOJA_BTN_H, 8, C_RED);
+  tft.drawRoundRect(LOJA_BTN_X, LOJA_BTN_Y, LOJA_BTN_W, LOJA_BTN_H, 8, C_WHITE);
+  textCFit("VOLTAR PRA LOJA", 120, LOJA_BTN_Y + 11, 4, C_WHITE, LOJA_BTN_W - 16);
+}
+static void voltarPraLoja() {
+  const esp_partition_t* atual = esp_ota_get_running_partition();
+  const esp_partition_t* outra = esp_ota_get_next_update_partition(NULL);
+  Serial.printf("[DingoOS] voltar pra loja: atual=%s outra=%s\n",
+                atual ? atual->label : "?", outra ? outra->label : "nenhuma");
+  uint8_t magic = 0;
+  bool valida = outra && outra != atual &&
+                esp_partition_read(outra, 0, &magic, 1) == ESP_OK &&
+                magic == 0xE9;  // cabecalho de imagem ESP32
+  if (!valida) {
+    lojaErro = "Loja nao achada na outra particao";
+    somErro();
+    drawWindowContent();
+    return;
+  }
+  esp_err_t err = esp_ota_set_boot_partition(outra);
+  if (err != ESP_OK) {
+    lojaErro = String("Falha ao trocar o boot: ") + esp_err_to_name(err);
+    somErro();
+    drawWindowContent();
+    return;
+  }
+  tft.fillScreen(C_BG);
+  drawSkull(120, 110, 4, C_WHITE, C_PURPLE);
+  textCFit("Voltando pra", 120, 176, 4, C_WHITE, 220);
+  textCFit("Dingo Loja...", 120, 204, 4, C_RED_LT, 220);
+  tft.drawRect(0, 0, 240, 320, C_RED);
+  somFechar();
+  Serial.println("[DingoOS] boot apontado pra loja, reiniciando");
+  delay(900);
+  ESP.restart();
+}
+static void lojaTap(int x, int y) {
+  if (x >= LOJA_BTN_X && x < LOJA_BTN_X + LOJA_BTN_W &&
+      y >= LOJA_BTN_Y && y < LOJA_BTN_Y + LOJA_BTN_H)
+    voltarPraLoja();
+}
+
 // ---------- Jogos: desenho e logica ----------
 static void drawGamesMenu() {
   // Caixa mais larga (196 px) e fonte medida pelo texto: fonte 4 so
@@ -2917,6 +3342,8 @@ static void drawWindowContent() {
     case APP_SISTEMA: drawSistema(); break;
     case APP_CONFIG: drawConfig(); break;
     case APP_CLIMA: drawClima(); break;
+    case APP_LOJA: drawLoja(); break;
+    case APP_SCRIPT: drawScript(); break;
     default: break;
   }
 }
@@ -3043,6 +3470,7 @@ static void openWindow(AppId app) {
   if (app == APP_PLAYER) refreshTracks();
   if (app == APP_JOGOS) gameMode = GM_MENU;
   if (app == APP_CLIMA && !climaTemDados) climaRequestFetch();
+  if (app == APP_SCRIPT) dsAppOpen();
   drawDesktop();
   drawWindowFrame();
   drawWindowContent();
@@ -3059,7 +3487,7 @@ static void closeWindow() {
   Serial.println("[DingoOS] janela fechada");
 }
 static void drawStartMenu() {
-  int mx = 0, mh = 40 + APP_COUNT * 21 + 6, my = 286 - mh, mw = 176;
+  int mx = 0, mh = 40 + APP_COUNT * 19 + 6, my = 286 - mh, mw = 176;
   tft.fillRoundRect(mx, my, mw, mh, 6, C_PANEL);
   tft.drawRoundRect(mx, my, mw, mh, 6, C_RED);
   tft.fillRect(mx, my, mw, 40, C_RED);
@@ -3067,7 +3495,7 @@ static void drawStartMenu() {
   textL(truncStr(userName, 12).c_str(), mx + 44, my + 6, 4, C_WHITE);
   textL("Dingo OS v2.0", mx + 44, my + 26, 2, 0xFDB8);
   for (int i = 0; i < APP_COUNT; i++) {
-    int iy = my + 46 + i * 21;
+    int iy = my + 46 + i * 19;
     tft.fillCircle(mx + 16, iy + 7, 6, APP_COLORS[i]);
     textL(APP_NAMES[i], mx + 30, iy, 2, C_WHITE);
   }
@@ -3339,6 +3767,8 @@ static void appTap(int x, int y) {
     case APP_PLAYER: playerTap(x, y); break;
     case APP_WIFI: wifiTap(x, y); break;
     case APP_CLIMA: climaTap(x, y); break;
+    case APP_LOJA: lojaTap(x, y); break;
+    case APP_SCRIPT: scriptTap(x, y); break;
     case APP_CONFIG: {
       int bx = WIN_X + 14, by = WIN_Y + 48 + 134;
       if (x >= bx && x < bx + 150 && y >= by && y < by + 28) {
@@ -3425,11 +3855,44 @@ static void keyboardAction(int act) {
       return;
     }
   }
+  if (kbPurpose == KB_SCRIPT) {
+    // O texto editado vira o script atual nos tres caminhos;
+    // SALVAR grava no SD, RODAR executa, VOLTAR so guarda na memoria.
+    snprintf(dsCurrent, sizeof(dsCurrent), "%s", kbText.c_str());
+    dsCurrentName = "Meu script";
+    if (act == 4) { dsRunCurrent(); return; }
+    if (act == 3) {
+      bool ok = dsSaveToSd();
+      dsStatus = ok ? "salvo em /SCRIPTS/MEU.DS"
+                    : (sdOk ? "nao salvou no SD" : "sem SD: ficou na memoria");
+      if (ok) dsCurrentName = "Meu script (SD)";
+    }
+    screen = SCR_DESKTOP;
+    openApp = APP_SCRIPT;
+    drawDesktop();
+    drawWindowFrame();
+    drawWindowContent();
+    somFechar();
+    return;
+  }
 }
 
 // ---------- Toque geral ----------
 static void handleTap(int x, int y) {
   lastTouchMs = millis();
+  if (dsCanvasActive) {
+    // Script em tela cheia: PARAR no canto, resto e toque pro script.
+    if (dsCanvasDone) { dsCloseCanvas(); return; }
+    if (x >= 190 && y < 32) {
+      dsStop(&dsState);
+      dsCanvasDone = true;
+      dsCanvasFinishBar();
+      Serial.println("[DingoOS] DingoScript parado no botao PARAR");
+      return;
+    }
+    dsTouch(&dsState, x, y);
+    return;
+  }
   if (screen == SCR_MATRIX) {
     if (screenAntesMatrix == SCR_KEYBOARD) {
       screen = SCR_KEYBOARD;
@@ -3450,9 +3913,9 @@ static void handleTap(int x, int y) {
   if (screen != SCR_DESKTOP) return;
   if (volumeTap(x, y)) return;
   if (startOpen) {
-    int mh = 40 + APP_COUNT * 21 + 6, my = 286 - mh;
-    if (x < 176 && y >= my + 46 && y < my + 46 + APP_COUNT * 21) {
-      openWindow((AppId)((y - (my + 46)) / 21));
+    int mh = 40 + APP_COUNT * 19 + 6, my = 286 - mh;
+    if (x < 176 && y >= my + 46 && y < my + 46 + APP_COUNT * 19) {
+      openWindow((AppId)((y - (my + 46)) / 19));
       return;
     }
     startOpen = false;
@@ -3497,7 +3960,7 @@ static void handleTap(int x, int y) {
 #define BOOT_TERM_H 182
 #define BOOT_LINE_X 16
 #define BOOT_LINE_Y 152
-#define BOOT_LINE_H 11
+#define BOOT_LINE_H 10
 static int bootLine = 0;
 
 static void drawBootCarregando(int fase) {
@@ -3581,6 +4044,7 @@ static void runBoot() {
   bootTermLine("Jogos", "OK");
   bootTermLine("Calculadora", "OK");
   bootTermLine("Editor", "OK");
+  bootTermLine("DingoScript", "OK");
   bootTermLine("Synth", "OK");
   bootTermLine("Dingoamp", "OK");
   bootTermLine("Wi-Fi", "OK");
@@ -3609,7 +4073,7 @@ static void selfTest() {
   if (userName.length() == 0) userName = "TESTE";
   screen = SCR_DESKTOP;
   const AppId apps[] = {APP_ARQUIVOS, APP_CALC, APP_SYNTH, APP_PLAYER,
-                        APP_SISTEMA, APP_CONFIG, APP_CLIMA};
+                        APP_SISTEMA, APP_CONFIG, APP_CLIMA, APP_SCRIPT};
   for (AppId a : apps) {
     openWindow(a);
     Serial.printf("[DingoOS] autoteste %s heap=%lu\n", APP_NAMES[a],
@@ -3923,6 +4387,19 @@ static void handleSerialLine(String line) {
     else Serial.println("[DingoOS] Web sem Wi-Fi: conecte na tela Wi-Fi");
   }
   else if (line == "matrix") { startMatrix(); }
+  else if (line == "script") {
+    // Bancada: roda a Chuva de estrelas sem precisar tocar na tela.
+    if (screen == SCR_DESKTOP && !dsCanvasActive) {
+      snprintf(dsCurrent, sizeof(dsCurrent), "%s", DS_EXAMPLES[1]);
+      dsCurrentName = DS_EXAMPLE_NAMES[1];
+      dsRunCurrent();
+    } else {
+      Serial.println("[DingoOS] script: entre no desktop primeiro");
+    }
+  }
+  else if (line == "script parar") {
+    if (dsCanvasActive) { dsStop(&dsState); dsCanvasDone = true; dsCanvasFinishBar(); }
+  }
   else if (line == "acordar") { handleTap(120, 160); }
   else if (line == "status") {
     Serial.printf("[DingoOS] status tela=%d barramento=%d toque=%d backup=%d heap=%lu\n",
@@ -3966,7 +4443,7 @@ static void handleSerialLine(String line) {
   else if (line.startsWith("UPLOAD ")) sdUploadCommand(line);
   else if (line.startsWith("REMOVER ")) sdRemoveCommand(line);
   else if (line == "ajuda") {
-    Serial.println("[DingoOS] comandos: t | web | clima | config | perfil NOME | matrix | acordar | status | sdinfo | listar | FORMATAR SD | UPLOAD /MUSICAS/NOME.WAV tamanho crc32hex | REMOVER /MUSICAS/NOME.WAV");
+    Serial.println("[DingoOS] comandos: t | web | clima | config | perfil NOME | matrix | acordar | script | script parar | status | sdinfo | listar | FORMATAR SD | UPLOAD /MUSICAS/NOME.WAV tamanho crc32hex | REMOVER /MUSICAS/NOME.WAV");
   } else {
     Serial.printf("[DingoOS] comando serial desconhecido: %s\n", line.c_str());
   }
@@ -4045,6 +4522,21 @@ void loop() {
   // Player primeiro: le um pedaco do SD e toca (toque entre pedacos)
   playerStep();
 
+  // DingoScript roda em fatias curtas: nao trava toque nem o sistema.
+  if (dsCanvasActive && !dsCanvasDone) {
+    static uint32_t lastPararMs = 0;
+    int pcAntes = dsState.pc;
+    dsStep(&dsState);
+    lastTouchMs = millis();  // rodando nao e inatividade: sem Matrix
+    if (dsState.finished) {
+      dsCanvasDone = true;
+      dsCanvasFinishBar();
+    } else if (dsState.pc != pcAntes && now - lastPararMs > 200) {
+      lastPararMs = now;
+      dsDrawPararButton();  // desenho do script pode cobrir o botao
+    }
+  }
+
   // Autocura do barramento toque/SD: upload do Backup Secreto abortado
   // pelo navegador (aba fechada, hotspot caiu) nao pode deixar o SD dono
   // do barramento para sempre, senao o toque morre e a Matrix nao acorda.
@@ -4102,7 +4594,7 @@ void loop() {
   climaLoopCheck();
   if (climaDirty) {
     climaDirty = false;
-    if (screen == SCR_DESKTOP && !volumeOpen && !startOpen) {
+    if (screen == SCR_DESKTOP && !volumeOpen && !startOpen && !dsCanvasActive) {
       if (openApp == APP_CLIMA) drawWindowContent();
       else if (openApp == APP_NONE) drawDesktop();
     }
@@ -4115,7 +4607,7 @@ void loop() {
   now = millis();
   int32_t ociosoMs = (int32_t)(now - lastTouchMs);
   if (!touched && !backupOpen && screen == SCR_DESKTOP && !volumeOpen &&
-      !playerPlaying && ociosoMs > 30000)
+      !playerPlaying && !dsCanvasActive && ociosoMs > 30000)
     startMatrix();
   if (screen == SCR_MATRIX && now - lastAnimMs > 70) {
     lastAnimMs = now;
@@ -4144,7 +4636,7 @@ void loop() {
   }
   if (screen == SCR_DESKTOP && now - lastClockMs > 1000) {
     lastClockMs = now;
-    if (!startOpen) drawClock();
+    if (!startOpen && !dsCanvasActive) drawClock();
   }
   delay(5);
 }

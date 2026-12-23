@@ -45,8 +45,8 @@ https://www.dingoblog.com/2026/12/dingo-os-esp32-cyd.html
   pastinha `/PERFIS/NOME/` no SD, com volume/mudo próprios, nota do Editor
   (`NOTA.TXT`) e recordes dos jogos (`PERFIL.TXT`). Trocar usuário em Config.
   Sem cartão, a sessão continua guardada na NVS como reserva.
-- **Área de trabalho** vermelho/preto com 10 ícones: Arquivos, Jogos, Calc,
-  Editor, Synth, Player, Wi-Fi, Sistema, Config e Clima. Barra de tarefas com botão
+- **Área de trabalho** vermelho/preto com 12 ícones: Arquivos, Jogos, Calc,
+  Editor, Synth, Player, Wi-Fi, Sistema, Config, Clima, Dingo Loja e Script. Barra de tarefas com botão
   **Iniciar**, nome da sessão, volume e relógio. Toque abre janela (uma por
   vez) com barra de título e botão fechar; menu Iniciar lista os aplicativos.
 - **Volume geral no canto**: botão de alto-falante na barra de tarefas,
@@ -61,6 +61,14 @@ https://www.dingoblog.com/2026/12/dingo-os-esp32-cyd.html
 - **Editor**: texto digitado no teclado da tela, salva na nota do perfil
   logado (`/PERFIS/NOME/NOTA.TXT`) e reabre o que salvou. Sem login/perfil,
   usa a nota geral `/NOTAS/NOTA.TXT`.
+- **DingoScript** (ícone **Script**): linguagem de script própria em
+  português, um comando por linha — texto, desenho, som, LED RGB, toque,
+  variáveis, `SE/SENAO`, `REPETE` e `ENQUANTO`. Editor na própria tela
+  (com página de símbolos), 5 exemplos prontos (incluindo o joguinho
+  Toque no alvo), ajuda em 3 páginas e salvar em `/SCRIPTS/MEU.DS`.
+  Detalhes e limites em [DINGOSCRIPT.md](DINGOSCRIPT.md). Compilada em
+  23/12/2026 e já rodando na placa de verdade (validação completa em
+  andamento).
 - **Arquivos**: navega nas pastas do SD de verdade, com voltar e paginação.
 - **Synth**: piano de uma oitava no DAC da caixinha.
 - **Player Dingoamp**: cara de Winamp antigo, lista os `.wav` de `/MUSICAS`
@@ -119,7 +127,55 @@ https://www.dingoblog.com/2026/12/dingo-os-esp32-cyd.html
 Tamanho na placa do Rodrigo (v2 + Clima + Backup Secreto + config/perfis
 no cartão): **1.174.165 bytes de flash** (89,6% da partição do app; o
 HTTPS do clima pesa), RAM estática de 55.800 bytes (17,0%) e heap livre
-em torno de 289 KB no boot.
+em torno de 289 KB no boot. Com o DingoScript (compilado em 23/12/2026,
+já rodando na placa): **1.194.965 bytes de flash**
+(91,2% da partição) e RAM estática de 59.924 bytes (18,3%).
+
+## DingoScript — programe dentro da plaquinha, em português
+
+O Dingo OS tem linguagem própria: o **DingoScript**, um script em português,
+um comando por linha, feito sob medida para o ESP32 CYD **sem PSRAM**
+(interpretador leve, buffers fixos, sem alocação dinâmica, executando em
+fatias curtas para nunca travar o toque nem o sistema).
+
+```text
+FUNDO PRETO
+COR AMARELO
+MOSTRA Ola, Dingo!
+CAVEIRA 120 150 4
+SOM 880 120
+ESPERA_TOQUE
+COR CIANO
+TEXTO 30 285 1 Voce tocou em {TOQUE_X}, {TOQUE_Y}
+```
+
+No desktop, o ícone **Script** (terminalzinho verde `>_`):
+
+- **5 exemplos prontos** — Ola, caveira; Chuva de estrelas; o joguinho
+  Toque no alvo (5 rodadas, pontos, som de acerto/erro); Arco-iris; e
+  Musiquinha com o LED RGB piscando.
+- **RODAR** em tela cheia, com botão **PARAR**; erro mostra a linha e o
+  motivo em português, sem travar nada.
+- **EDITAR** na própria tela, com página de símbolos, e **SALVAR** em
+  `/SCRIPTS/MEU.DS` no cartão SD (**Meu script (SD)** recarrega depois).
+- **AJUDA** com os comandos em 3 páginas, na própria placa.
+- Comandos de texto, desenho, som, LED RGB e toque, variáveis,
+  `SE/SENAO`, `REPETE`, `ENQUANTO`, expressões com `SORTEIA/ABS/RAIZ/MIN/MAX`
+  e cores em português.
+
+**Estado honesto (23/12/2026):** v1 testada no PC, compilada (flash 91,2%
+da partição do app, RAM estática 18,3%), publicada no catálogo da
+[Dingo Loja](https://dingo-loja.vercel.app) e já rodando na placa de
+verdade; a validação completa item a item (editor, SD, LED, os 5 exemplos)
+está em andamento. Limites da v1: script de até 1.536 letras, 140 linhas e
+20 variáveis; ainda não tem funções próprias, listas, variável de texto,
+arquivos nem Wi-Fi pelo script.
+
+📖 Documentação completa, com todos os comandos e o código dos 5 exemplos:
+**[DINGOSCRIPT.md](DINGOSCRIPT.md)** ·
+Matéria no Dingo Blog:
+https://www.dingoblog.com/2026/12/dingoscript-dingo-os-esp32-cyd.html ·
+Instalar pela Dingo Loja, sem cabo: https://dingo-loja.vercel.app
 
 ## Cartão de memória
 
@@ -127,7 +183,8 @@ O cartão precisa estar em **FAT32**. exFAT e NTFS não montam no ESP32 — foi
 o que aconteceu no teste real: um cartão de 64 GB em NTFS só passou a
 funcionar depois de formatado em FAT32 pelo próprio firmware (comando
 `FORMATAR SD`, abaixo). Ao montar, o sistema cria `/MUSICAS`, `/NOTAS`,
-`/BACKUP` (o cofre do Backup Secreto), `/DINGOOS` e `/PERFIS`.
+`/BACKUP` (o cofre do Backup Secreto), `/DINGOOS`, `/PERFIS` e
+`/SCRIPTS` (o `MEU.DS` do DingoScript).
 
 ### Configurações e perfis no cartão (expansão)
 
