@@ -631,6 +631,7 @@ async function installDingoOSWeb(){
 }
 
 renderDock();renderView();setInterval(updateClock,15000);
+if(location.hash==='#dingoscript')switchSection('dingoscript');
 if(location.hash==='#web-flasher')goWebFlasher();
 if(location.hash==='#webserver-replica'||location.hash==='#webserver')goReplica();
 </script>
